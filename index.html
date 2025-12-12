@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>速写参考悬浮计时器_251212.IN</title>
+    <style>
+        /* --- CSS 样式部分 (极简侧边栏) --- */
+
+        :root {
+            --sidebar-width: 15vw; 
+            --sidebar-max-width: 200px; 
+            --sidebar-bg: #e0e0e0; 
+            --button-bg: #007bff; 
+            --button-text: #000000; 
+            --text-color: #333;
+            --success-color: #28a745; 
+            --done-color: #ffc107; 
+            --danger-color: #dc3545; 
+        }
+
+        body, html {
+            margin: 0; padding: 0; height: 100%;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            font-size: 14px; overflow: hidden; 
+        }
+
+        #app-container { display: flex; height: 100vh; }
+
+        /* --- 侧边栏样式 --- */
+        #controls {
+            width: var(--sidebar-width);
+            max-width: var(--sidebar-max-width);
+            padding: 15px 10px; 
+            background-color: var(--sidebar-bg); box-shadow: 2px 0 10px rgba(0,0,0,0.1);
+            display: flex; flex-direction: column; 
+            gap: 8px; 
+            color: var(--text-color); position: relative; z-index: 20;
+            flex-shrink: 0; 
+            overflow-y: auto; 
+            overflow-x: hidden;
+            transition: transform 0.3s ease-out;
+        }
+        
+        /* 侧边栏隐藏状态 */
+        #app-container.hidden-controls #controls {
+            transform: translateX(-100%);
+            width: 0;
+            padding: 0;
+            box-shadow: none;
+        }
+
+        #controls * { font-size: min(1.3em, 16px); }
+        #controls h2 { 
+            font-size: min(1.8em, 24px); 
+            margin: 0 0 10px 0; 
+            text-align: center; 
+        }
+        
+        #controls p, #controls label { 
+            font-size: min(0.9em, 14px); 
+            margin: 0; 
+            text-align: center; 
+        }
+        /* 针对标签和文件输入进行字号和内边距调整 */
+        #controls label[for="file-input"] { 
+            font-size: 0.9em; 
+            margin-bottom: 2px;
+            line-height: 1;
+        }
+        
+        #controls hr { border: none; border-top: 1px solid #ccc; margin: 8px 0; } 
+        
+        /* 表单和按钮基础样式 */
+        #controls input[type="number"], 
+        #controls input[type="file"],
+        #controls button {
+            width: 100%; 
+            padding: 8px 10px; 
+            box-sizing: border-box; 
+            border-radius: 4px;
+            cursor: pointer;
+            border: 1px solid #ccc; background-color: #fff; 
+            color: var(--button-text); font-weight: 500;
+            text-align: center; 
+        }
+        
+        #controls input[type="file"] {
+            font-size: 0.95em; 
+            padding: 6px 10px; 
+        }
+
+
+        .button-group { display: flex; flex-direction: column; gap: 6px; margin-top: 5px; } 
+        .navigation-group { display: flex; gap: 6px; } 
+        .navigation-group button { 
+            flex-grow: 1; 
+            padding: 6px 8px; 
+            font-size: 1.5em; 
+            background-color: #6c757d; color: white; border: none; 
+        }
+        
+        #start-btn, #pause-btn { background-color: var(--button-bg); color: white; font-weight: bold; }
+        #done-btn { background-color: var(--done-color); color: var(--text-color); font-weight: bold; }
+        #pip-btn { background-color: #343a40; color: white; } 
+        #controls button:disabled { opacity: 0.5; cursor: not-allowed; background-color: #999; color: #444; }
+
+        /* 统计区域样式 */
+        #stats-area { 
+            padding: 10px 0 0 0; 
+            border-top: 1px solid #ccc; 
+            margin-top: auto; 
+            text-align: center; 
+        }
+        #stats-controls { display: block; margin-top: 5px; }
+        #clear-stats-btn { width: 100%; margin-bottom: 5px; }
+        .stats-note { font-size: 0.7em !important; color: #666; text-align: center; margin-top: 0; }
+
+
+        /* --- 主显示区域样式 --- */
+        #display-area { flex-grow: 1; position: relative; overflow: hidden; background-color: #111; }
+        #sketch-photo { width: 100%; height: 100%; object-fit: contain; background-color: #111; }
+        
+        #timer-overlay { 
+            position: absolute; top: 25px; right: 25px; font-size: 3.5em; 
+            color: white; background: rgba(0, 0, 0, 0.7); padding: 10px 25px; 
+            border-radius: 8px; z-index: 10; font-weight: 300; min-width: 160px; 
+            text-align: center;
+        }
+        .preparing-text { font-size: 5em !important; font-weight: 700; color: #ffc107; }
+
+        /* PiP 按钮和隐藏元素 */
+        #pip-toggle-container {
+            position: absolute; bottom: 20px; right: 20px; z-index: 15;
+        }
+        #pip-toggle-btn {
+            padding: 8px 15px; border: none; border-radius: 4px;
+            cursor: pointer; font-size: 1.1em;
+        }
+        #pip-video, #pip-canvas { display: none; }
+        
+        /* --- 响应式调整 (宽度小于 820px, 适配 iPad/手机) --- */
+        @media (max-width: 820px) {
+            
+            /* 侧边栏保持在顶部，图片占剩余空间 */
+            #app-container {
+                flex-direction: column; 
+                height: auto; 
+                min-height: 100vh;
+            }
+
+            /* 侧边栏占据整个宽度，但压缩高度 */
+            #controls {
+                width: 100%;
+                max-width: none;
+                padding: 8px 10px;
+                gap: 5px; 
+                overflow-y: hidden;
+            }
+
+            /* 隐藏不必要的元素 */
+            #controls h2, 
+            #stats-area, 
+            #controls hr:last-of-type, 
+            #duration-input, 
+            #controls label[for="duration-input"] { 
+                display: none; 
+            }
+            
+            /* 文件导入和图片计数水平组 */
+            #controls label[for="file-input"] { display: none; }
+            #controls #file-input { 
+                flex-grow: 1;
+                font-size: 0.9em; 
+                padding: 5px 8px; 
+            }
+            #controls #photo-count {
+                width: auto;
+                flex-shrink: 0;
+                font-size: 0.9em;
+                line-height: 1.2;
+                padding: 8px 0;
+            }
+            
+            /* 主要操作按钮组水平排列 */
+            .button-group {
+                flex-direction: row; 
+                margin-top: 0;
+            }
+            .button-group button {
+                padding: 6px 5px; 
+                font-size: 1em;
+                flex-grow: 1;
+            }
+
+            /* 导航按钮组改为水平排列 */
+            .navigation-group {
+                margin-bottom: 0px;
+                display: flex;
+            }
+
+            /* 主显示区域占据剩余高度 */
+            #display-area {
+                min-height: 70vh; 
+                height: auto;
+            }
+
+            /* 计时器和 PiP 按钮位置调整 */
+            #timer-overlay {
+                top: 15px; right: 15px; font-size: 2.2em; 
+                padding: 6px 12px; min-width: 100px;
+            }
+            #pip-toggle-container {
+                bottom: 10px; right: 10px;
+            }
+            #pip-toggle-btn {
+                font-size: 0.9em; padding: 6px 10px;
+            }
+            
+            /* 小屏幕时不隐藏侧边栏 */
+            #app-container.hidden-controls #controls {
+                transform: translateX(0); 
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app-container">
+        <aside id="controls">
+            <h2>速写设置</h2>
+            
+            <label for="file-input">导入素材：</label>
+            <input type="file" id="file-input" multiple webkitdirectory>
+            <p id="photo-count">当前加载：0 张照片</p>
+
+            <hr>
+
+            <div class="navigation-group">
+                <button id="prev-btn" disabled>⏮</button>
+                <button id="next-btn" disabled>⏭</button>
+            </div>
+            
+            <hr>
+
+            <label for="duration-input">倒计时时长 (秒):</label>
+            <input type="number" id="duration-input" value="60" min="10">
+
+            <div class="button-group">
+                <button id="start-btn" disabled>▶️ 开始速写 (F)</button>
+                <button id="pause-btn" disabled>⏸ 暂停</button>
+                <button id="done-btn" disabled>✔️ 画完</button>
+            </div>
+            
+            <div id="stats-area">
+                <h3>今日统计</h3>
+                <p id="current-date">--</p>
+                <p id="drawn-stats">完成速写: <strong id="drawn-count">0</strong> 张</p>
+                <p id="time-stats">总用时: <strong id="total-time">0 分 0 秒</strong></p>
+                
+                <div id="stats-controls">
+                    <button id="clear-stats-btn">清空</button>
+                    <p class="stats-note">数据每日清零，误操作时手动清空。</p>
+                </div>
+            </div>
+        </aside>
+
+        <main id="display-area">
+            <img id="sketch-photo" src="" alt="速写素材">
+            <div id="timer-overlay">请导入素材并设置时长</div>
+
+            <div id="pip-toggle-container">
+                <button id="pip-toggle-btn" disabled>📺 悬浮窗</button>
+            </div>
+            
+            <canvas id="pip-canvas"></canvas>
+            <video id="pip-video" muted autoplay></video>
+        </main>
+    </div>
+
+    <script>
+        // --- JavaScript 逻辑部分 ---
+
+        const STORAGE_KEY = 'sketch_stats_data';
+        const DATE_KEY = 'sketch_stats_date';
+        const PREP_DURATION = 3; 
+        
+        // 新增：PiP 画布的最大边长限制
+        const MAX_PIP_DIMENSION = 1400; 
+        // 计时器缩放的参考高度（用于比例计算）
+        const REF_HEIGHT_FOR_SCALE = 1050; 
+        
+        const state = {
+            imageFiles: [],
+            imageURLs: [],
+            currentIndex: 0,
+            timerDuration: 60,
+            remainingTime: 60, 
+            prepareTime: PREP_DURATION, 
+            status: 'stopped', 
+            isControlsHidden: false,
+            isControlsLockedOpen: false, 
+            
+            totalTimeSpent: 0, 
+            photosDrawnCount: 0, 
+            timeAtStartOfInterval: 60,
+            runningTimeCurrentSketch: 0, 
+            
+            pipActive: false,
+            pipStream: null,
+            pipVideo: null,
+            pipContext: null,
+        };
+
+        const elements = {
+            fileInput: document.getElementById('file-input'),
+            durationInput: document.getElementById('duration-input'),
+            startBtn: document.getElementById('start-btn'),
+            pauseBtn: document.getElementById('pause-btn'),
+            doneBtn: document.getElementById('done-btn'), 
+            prevBtn: document.getElementById('prev-btn'), 
+            nextBtn: document.getElementById('next-btn'), 
+            sketchPhoto: document.getElementById('sketch-photo'),
+            timerOverlay: document.getElementById('timer-overlay'),
+            appContainer: document.getElementById('app-container'),
+            displayArea: document.getElementById('display-area'),
+            drawnCount: document.getElementById('drawn-count'), 
+            totalTime: document.getElementById('total-time'),
+            currentDate: document.getElementById('current-date'),
+            photoCount: document.getElementById('photo-count'),
+            clearStatsBtn: document.getElementById('clear-stats-btn'),
+            
+            pipToggleBtn: document.getElementById('pip-toggle-btn'),
+            pipCanvas: document.getElementById('pip-canvas'),
+            pipVideo: document.getElementById('pip-video')
+        };
+        
+        // --- 统计数据持久化功能 (保持不变) ---
+        function getTodayDateString() {
+            const today = new Date();
+            return `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
+        }
+        function loadStats() {
+            const storedDate = localStorage.getItem(DATE_KEY);
+            const todayDate = getTodayDateString();
+            if (storedDate === todayDate) {
+                const storedStats = localStorage.getItem(STORAGE_KEY);
+                if (storedStats) {
+                    try {
+                        const stats = JSON.parse(storedStats);
+                        state.photosDrawnCount = stats.photosDrawnCount || 0;
+                        state.totalTimeSpent = stats.totalTimeSpent || 0;
+                    } catch (e) {
+                        clearStats();
+                    }
+                }
+            } else {
+                clearStats();
+                localStorage.setItem(DATE_KEY, todayDate);
+            }
+        }
+        function saveStats() {
+            const statsToSave = {
+                photosDrawnCount: state.photosDrawnCount,
+                totalTimeSpent: state.totalTimeSpent
+            };
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(statsToSave));
+            localStorage.setItem(DATE_KEY, getTodayDateString());
+        }
+        function clearStats() {
+             state.photosDrawnCount = 0;
+             state.totalTimeSpent = 0;
+             localStorage.removeItem(STORAGE_KEY);
+             render();
+        }
+
+        // --- PiP 动态尺寸计算 (新增) ---
+        function updateCanvasDimensions() {
+            const img = elements.sketchPhoto;
+            
+            // 如果图片未加载或尺寸无效，使用小尺寸作为后备
+            if (!img.complete || img.naturalWidth === 0) {
+                elements.pipCanvas.width = 400;
+                elements.pipCanvas.height = 300;
+                return;
+            }
+
+            let width = img.naturalWidth;
+            let height = img.naturalHeight;
+
+            // 根据 MAX_PIP_DIMENSION (1400px) 限制尺寸，并保持比例
+            if (width > MAX_PIP_DIMENSION || height > MAX_PIP_DIMENSION) {
+                if (width > height) {
+                    height = Math.round(height * (MAX_PIP_DIMENSION / width));
+                    width = MAX_PIP_DIMENSION;
+                } else {
+                    width = Math.round(width * (MAX_PIP_DIMENSION / height));
+                    height = MAX_PIP_DIMENSION;
+                }
+            }
+            
+            // 将 Canvas 尺寸设置为计算出的动态尺寸
+            elements.pipCanvas.width = width;
+            elements.pipCanvas.height = height;
+        }
+
+        // --- 核心计时/流程控制函数 (逻辑不变) ---
+
+        function handleTimeTracking(shouldCountAsCompletion) {
+            if (!shouldCountAsCompletion) return; 
+            const timeElapsed = state.timeAtStartOfInterval - state.remainingTime;
+            if (timeElapsed > 0) {
+                state.totalTimeSpent += timeElapsed;
+            }
+            state.photosDrawnCount++;
+            saveStats(); 
+        }
+
+        function startPreparation() {
+            if (state.imageURLs.length === 0 || state.status === 'running' || state.status === 'preparing') {
+                return;
+            }
+            
+            clearInterval(state.timerId);
+            
+            if (state.status === 'stopped') {
+                state.remainingTime = state.timerDuration;
+            }
+            
+            state.timeAtStartOfInterval = state.remainingTime; 
+            state.runningTimeCurrentSketch = 0;
+
+            state.status = 'preparing';
+            state.prepareTime = PREP_DURATION; 
+            state.timerId = setInterval(tickPrepare, 1000);
+            state.isControlsLockedOpen = false;
+            hideControls();
+            render();
+        }
+
+        function resetSketchState() {
+            clearInterval(state.timerId);
+            state.status = 'stopped'; 
+            state.remainingTime = state.timerDuration;
+            state.timeAtStartOfInterval = state.timerDuration;
+            state.runningTimeCurrentSketch = 0; 
+            state.isControlsLockedOpen = true; 
+            
+            showControls();
+        }
+
+        function prepareForNextSketch(isCompletionEvent) {
+            if (state.imageURLs.length === 0) return;
+            clearInterval(state.timerId);
+            
+            if (isCompletionEvent) {
+                handleTimeTracking(true); 
+            }
+            
+            state.currentIndex = (state.currentIndex + 1) % state.imageURLs.length;
+            
+            state.status = 'preparing';
+            state.prepareTime = PREP_DURATION; 
+            state.timerId = setInterval(tickPrepare, 1000);
+            state.isControlsLockedOpen = false;
+            hideControls();
+            
+            state.remainingTime = state.timerDuration;
+            state.timeAtStartOfInterval = state.timerDuration;
+            state.runningTimeCurrentSketch = 0; 
+            
+            render();
+        }
+
+        function tickPrepare() {
+            if (state.prepareTime > 1) {
+                state.prepareTime--;
+            } else {
+                clearInterval(state.timerId);
+                startTimer(true); 
+            }
+            render();
+        }
+
+        function tick() {
+            if (state.remainingTime > 0) {
+                state.remainingTime--;
+                state.runningTimeCurrentSketch++; 
+            }
+            
+            if (state.remainingTime <= 0) {
+                prepareForNextSketch(true); 
+            }
+            render();
+            if (state.pipActive) {
+                drawCanvasForPiP();
+            }
+        }
+        
+        function doneAndNext() {
+            if (state.status !== 'running' && state.status !== 'paused') return;
+            if (state.runningTimeCurrentSketch < 5 && state.status === 'running') {
+                 alert("请至少开始速写 5 秒后才能点击“画完”。");
+                 return;
+            }
+            prepareForNextSketch(true);
+            state.isControlsLockedOpen = true; 
+            showControls();
+        }
+
+        function startTimer(isAutoStart = false) {
+            if (state.imageURLs.length === 0) {
+                alert("请先导入图片素材！");
+                return;
+            }
+
+            if (isAutoStart) {
+                 state.status = 'running';
+                 state.timerId = setInterval(tick, 1000);
+                 hideControls(); 
+                 render();
+                 return;
+            }
+
+            if (state.status === 'stopped' || state.status === 'paused') {
+                startPreparation();
+                return;
+            }
+        }
+
+        function pauseTimer() {
+            if (state.status === 'running') {
+                clearInterval(state.timerId);
+                state.status = 'paused';
+                state.isControlsLockedOpen = true; 
+                showControls(); 
+                render();
+            }
+        }
+
+        function prevImage() {
+            if (state.imageURLs.length === 0) return;
+            
+            resetSketchState();
+
+            let newIndex = state.currentIndex - 1;
+            if (newIndex < 0) {
+                newIndex = state.imageURLs.length - 1;
+            }
+            state.currentIndex = newIndex;
+            render();
+        }
+        
+        function nextImage() {
+            if (state.imageURLs.length === 0) return;
+
+            resetSketchState();
+
+            state.currentIndex = (state.currentIndex + 1) % state.imageURLs.length;
+            render();
+        }
+
+        // --- PiP (画中画) 绘制逻辑 (已修改) ---
+
+        /**
+         * 将图片和计时器文本绘制到隐藏的 Canvas 上。
+         */
+        function drawCanvasForPiP() {
+            if (!state.pipContext || !elements.sketchPhoto.complete) return;
+
+            const ctx = state.pipContext;
+            const img = elements.sketchPhoto;
+
+            const canvasWidth = elements.pipCanvas.width;
+            const canvasHeight = elements.pipCanvas.height;
+
+            // 1. 清空 Canvas 并绘制图片 (图片和 Canvas 比例一致，直接填充)
+            ctx.fillStyle = '#111';
+            ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+            
+            // 直接将图片绘制到整个 Canvas 区域，实现适应图片尺寸的效果
+            ctx.drawImage(img, 0, 0, canvasWidth, canvasHeight);
+
+            // 2. 绘制计时器文本 (动态缩放)
+            let timerText;
+            let textColor = 'white';
+
+            if (state.status === 'preparing') {
+                timerText = `准备中: ${state.prepareTime}`;
+                textColor = '#ffc107'; 
+            } else if (state.status === 'running' || state.status === 'paused') {
+                const minutes = Math.floor(state.remainingTime / 60).toString().padStart(2, '0');
+                const seconds = (state.remainingTime % 60).toString().padStart(2, '0');
+                timerText = `${minutes}:${seconds}`;
+                if (state.status === 'paused') {
+                    timerText = `暂停: ${timerText}`;
+                }
+            } else {
+                return; 
+            }
+
+            // --- 动态缩放计时器样式 ---
+            
+            // 使用较小的边作为缩放参考基准，防止在极细长图上计时器过大
+            const scaleBase = Math.min(canvasHeight, canvasWidth); 
+            // 缩放比例基准，以 REF_HEIGHT_FOR_SCALE (1050px) 为 1.0
+            const scale = scaleBase / REF_HEIGHT_FOR_SCALE; 
+            
+            const baseFontSize = 40; // 1050px 高度时的字体大小
+            const basePadding = 18; 
+            const baseXMargin = 25;
+            const baseYMargin = 35;
+
+            // 应用缩放，并设置最小尺寸以确保可读性
+            const fontSize = Math.max(16, Math.round(baseFontSize * scale));
+            const padding = Math.max(5, Math.round(basePadding * scale)); 
+            const x_margin = Math.max(10, Math.round(baseXMargin * scale));
+            const y_margin = Math.max(10, Math.round(baseYMargin * scale));
+            
+            ctx.font = `bold ${fontSize}px Arial`; 
+            ctx.textAlign = 'right';
+            
+            const metrics = ctx.measureText(timerText);
+            const textWidth = metrics.width;
+            const textHeight = fontSize; 
+            
+            // 定位：从右侧和顶部边缘开始计算
+            const x = canvasWidth - x_margin; 
+            const rectTop = y_margin; 
+            const textBaseLineY = rectTop + textHeight / 2; // 文字基线，用于垂直居中
+            
+            // 绘制背景矩形
+            ctx.globalAlpha = 0.7;
+            ctx.fillStyle = 'black'; 
+            ctx.fillRect(x - textWidth - 2 * padding, rectTop, textWidth + 2 * padding, textHeight + 2 * padding);
+            ctx.globalAlpha = 1.0;
+
+            // 绘制计时器文本
+            ctx.fillStyle = textColor; 
+            ctx.fillText(timerText, x - padding, textBaseLineY + padding);
+        }
+
+        async function togglePiP() {
+            if (!document.pictureInPictureEnabled || elements.pipVideo.disablePictureInPicture) {
+                alert("您的浏览器不支持画中画 (悬浮窗) 模式，或当前状态无法启用。");
+                return;
+            }
+
+            if (document.pictureInPictureElement) {
+                await document.exitPictureInPicture();
+                state.pipActive = false;
+                elements.pipToggleBtn.textContent = '📺 悬浮窗';
+            } else {
+                if (state.status === 'stopped' || state.status === 'preparing' || state.imageURLs.length === 0) {
+                     alert("请先导入图片并开始计时！");
+                     return;
+                }
+                
+                // 关键：在启动 PiP 前，根据当前图片设置 Canvas 尺寸
+                updateCanvasDimensions(); 
+
+                state.pipContext = elements.pipCanvas.getContext('2d');
+                drawCanvasForPiP(); 
+
+                // 增加小延迟以提高 PiP 流启动稳定性
+                await new Promise(resolve => setTimeout(resolve, 50)); 
+
+                if (!state.pipStream) {
+                    // 必须在 Canvas 尺寸确定后捕获流
+                    state.pipStream = elements.pipCanvas.captureStream(30); 
+                    elements.pipVideo.srcObject = state.pipStream;
+                    await elements.pipVideo.play();
+                }
+
+                try {
+                    await elements.pipVideo.requestPictureInPicture();
+                    state.pipActive = true;
+                    elements.pipToggleBtn.textContent = '❌ 退出悬浮窗'; 
+                } catch (error) {
+                    console.error("无法启动悬浮窗模式:", error);
+                    alert("无法启动悬浮窗模式，请确保您的浏览器允许此功能。");
+                }
+            }
+        }
+        
+        elements.pipVideo.addEventListener('leavepictureinpicture', () => {
+            state.pipActive = false;
+            elements.pipToggleBtn.textContent = '📺 悬浮窗';
+            render();
+        });
+
+
+        // --- 侧边栏和渲染 ---
+        function isSmallScreen() {
+             return window.innerWidth <= 820;
+        }
+        
+        function hideControls() {
+            if (isSmallScreen()) {
+                 state.isControlsHidden = false; 
+                 elements.appContainer.classList.remove('hidden-controls');
+            } else {
+                 state.isControlsHidden = true;
+                 elements.appContainer.classList.add('hidden-controls');
+            }
+        }
+
+        function showControls() {
+            state.isControlsHidden = false;
+            elements.appContainer.classList.remove('hidden-controls');
+        }
+
+        function render() {
+            const currentURL = state.imageURLs[state.currentIndex];
+            elements.sketchPhoto.src = currentURL || ''; 
+            
+            let timerText;
+            elements.timerOverlay.classList.remove('preparing-text');
+            
+            if (state.status === 'preparing') {
+                timerText = `准备中: ${state.prepareTime}`;
+                elements.timerOverlay.classList.add('preparing-text');
+            } else if (state.status === 'running' || state.status === 'paused') {
+                const minutes = Math.floor(state.remainingTime / 60).toString().padStart(2, '0');
+                const seconds = (state.remainingTime % 60).toString().padStart(2, '0');
+                timerText = `${minutes}:${seconds}`;
+                if (state.status === 'paused') {
+                    timerText = `⏸ 暂停中 ${timerText}`;
+                }
+            } else { 
+                timerText = `准备就绪 (${state.imageURLs.length} 张)`;
+                if (state.imageURLs.length === 0) timerText = '请导入素材';
+            }
+            elements.timerOverlay.textContent = timerText;
+
+            const totalMinutes = Math.floor(state.totalTimeSpent / 60);
+            const totalSeconds = state.totalTimeSpent % 60;
+            const today = new Date();
+            const dateString = `${today.getFullYear()}年${today.getMonth() + 1}月${today.getDate()}日`;
+            elements.currentDate.textContent = dateString;
+            elements.drawnCount.textContent = state.photosDrawnCount;
+            elements.totalTime.textContent = `${totalMinutes} 分 ${totalSeconds} 秒`;
+
+            const isRunning = state.status === 'running';
+            const isStopped = state.status === 'stopped';
+            const isPaused = state.status === 'paused';
+            const isPreparing = state.status === 'preparing';
+            const hasPhotos = state.imageURLs.length > 0;
+            
+            let isDoneButtonDisabled;
+            if (isStopped || isPreparing || !hasPhotos) {
+                isDoneButtonDisabled = true;
+            } else if (isPaused) {
+                isDoneButtonDisabled = state.runningTimeCurrentSketch < 5;
+            } else { 
+                isDoneButtonDisabled = state.runningTimeCurrentSketch < 5;
+            }
+            
+            elements.startBtn.disabled = isRunning || isPreparing || !hasPhotos;
+            elements.pauseBtn.disabled = !isRunning;
+            elements.doneBtn.disabled = isDoneButtonDisabled; 
+            elements.durationInput.disabled = isRunning || isPaused || isPreparing;
+            
+            elements.prevBtn.disabled = !hasPhotos; 
+            elements.nextBtn.disabled = !hasPhotos;
+
+            if (isPaused) {
+                elements.startBtn.textContent = "▶️ 继续速写 (F)";
+            } else {
+                elements.startBtn.textContent = "▶️ 开始速写 (F)";
+            }
+
+            const shouldHide = (isRunning || isPreparing) && !state.isControlsLockedOpen && !isSmallScreen();
+            if (shouldHide) {
+                hideControls();
+            } else {
+                showControls();
+            }
+            
+            elements.pipToggleBtn.disabled = isStopped || isPreparing || !hasPhotos;
+            if(state.pipActive) {
+                elements.pipToggleBtn.textContent = '❌ 退出悬浮窗';
+            } else {
+                elements.pipToggleBtn.textContent = '📺 悬浮窗';
+            }
+            
+            if(state.pipActive) {
+                drawCanvasForPiP();
+            }
+        }
+
+
+        // --- 事件监听器 ---
+
+        elements.displayArea.addEventListener('click', (e) => {
+            if (state.status === 'running' || state.status === 'preparing') {
+                if (isSmallScreen()) {
+                    return; 
+                }
+
+                if (state.isControlsHidden) {
+                    state.isControlsLockedOpen = true; 
+                    showControls();
+                } else if (state.isControlsLockedOpen) {
+                    state.isControlsLockedOpen = false;
+                    hideControls();
+                }
+            }
+        });
+
+        elements.fileInput.addEventListener('change', (event) => {
+            const files = Array.from(event.target.files).filter(file => file.type.startsWith('image/'));
+            state.imageURLs.forEach(url => URL.revokeObjectURL(url));
+            state.imageFiles = files;
+            state.imageURLs = files.map(file => URL.createObjectURL(file));
+            state.currentIndex = 0;
+            elements.photoCount.textContent = `当前加载：${files.length} 张照片`;
+            
+            resetSketchState();
+            
+            if (document.pictureInPictureElement) {
+                document.exitPictureInPicture();
+            }
+            
+            // 新增：图片加载完成后，更新 Canvas 尺寸
+            elements.sketchPhoto.onload = () => {
+                updateCanvasDimensions(); 
+                render();
+            };
+            
+            // 如果图片已缓存，立即更新尺寸
+            if (elements.sketchPhoto.complete) {
+                updateCanvasDimensions();
+            }
+
+            render();
+        });
+
+        elements.durationInput.addEventListener('change', (e) => {
+            const duration = parseInt(e.target.value);
+            if (duration > 0) {
+                state.timerDuration = duration;
+                if (state.status === 'stopped') {
+                    state.remainingTime = duration;
+                    state.timeAtStartOfInterval = duration;
+                }
+                render();
+            }
+        });
+        
+        elements.clearStatsBtn.addEventListener('click', () => {
+             if (confirm("确定要清空今天的速写统计数据吗？")) {
+                clearStats();
+             }
+        });
+        
+        elements.startBtn.addEventListener('click', () => startTimer(false));
+        elements.pauseBtn.addEventListener('click', pauseTimer);
+        elements.doneBtn.addEventListener('click', doneAndNext); 
+        
+        elements.prevBtn.addEventListener('click', prevImage);
+        elements.nextBtn.addEventListener('click', nextImage); 
+        
+        elements.pipToggleBtn.addEventListener('click', togglePiP); 
+
+        document.addEventListener('keydown', (e) => {
+            if (document.activeElement.tagName === 'INPUT') return; 
+
+            if (e.key === 'f' || e.key === 'F') {
+                if (state.status === 'running') {
+                    pauseTimer();
+                } else if (state.status === 'paused' || state.status === 'stopped') {
+                    startTimer(false); 
+                }
+            }
+            if (e.key === 'ArrowLeft' && !elements.prevBtn.disabled) {
+                prevImage();
+            }
+            if (e.key === 'ArrowRight' && !elements.nextBtn.disabled) {
+                nextImage();
+            }
+        });
+
+        // --- 初始加载和渲染 ---
+        loadStats();
+        render();
+
+    </script>
+</body>
+</html>
